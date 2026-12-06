@@ -8,6 +8,7 @@ import { calculateAverageCycleTimeHours, formatCycleTime } from '@/lib/ops'
 import { canViewActivityLog } from '@/lib/permissions'
 import { JiraImportWizard } from '@/components/jira/JiraImportWizard'
 import { JiraQuickSync } from '@/components/jira/JiraQuickSync'
+import { McpConnectPanel } from '@/components/ops/McpConnectPanel'
 import {
   callLLM,
   DEFAULT_MODELS,
@@ -616,6 +617,8 @@ export function OpsPage() {
         </section>
 
         {jiraWizardOpen && <JiraImportWizard onClose={() => setJiraWizardOpen(false)} />}
+
+        <McpConnectPanel />
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(320px,0.92fr)]">
           <div className="space-y-4">

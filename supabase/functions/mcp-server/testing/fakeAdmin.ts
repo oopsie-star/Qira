@@ -101,6 +101,8 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: null; count?: num
     return this
   }
   or(expr: string) { this.predicates.push(parseOr(expr)); return this }
+  /** Plain string/number comparison — ISO timestamps compare correctly as strings. */
+  gte(col: string, val: string | number) { this.predicates.push((r) => r[col] != null && (r[col] as string | number) >= val); return this }
   order() { return this }
   limit(n: number) { this.limitN = n; return this }
   maybeSingle() { this.singleMode = 'maybe'; return this }

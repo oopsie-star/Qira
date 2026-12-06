@@ -22,3 +22,8 @@ verify_jwt = false
 # ticket or share token for reads): <img>/<video> cannot send a JWT.
 [functions.files]
 verify_jwt = false
+
+# Employee MCP server: authenticated by a personal qira_... token (header or
+# /t/<token> path), not a Supabase JWT — same reasoning as mcp-server.
+[functions.mcp-member]
+verify_jwt = false
