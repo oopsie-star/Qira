@@ -97,10 +97,74 @@ Deno.test('no write tool other than add_comment is exposed or callable', async (
   assertEquals(Object.keys(MEMBER_TOOL_HANDLERS).sort(), names)
   const db = await fixture()
   const caller = await me(db)
-  for (const tool of ['update_task', 'update_task_status', 'create_task', 'archive_comment', 'delete_attachment']) {
+  for (const tool of ['update_task', 'update_task_status', 'archive_comment', 'delete_attachment', 'purge_task']) {
     const out = await handleMemberRequest(db as never, caller, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: { task: 'MINE-1' } } })
     assertEquals((out.body as { error: { code: number } }).error.code, -32602)
   }
+  // Without a grant the granted tools are not listed, and refuse with a pointer to the request form.
+  const list = await handleMemberRequest(db as never, caller, { jsonrpc: '2.0', id: 2, method: 'tools/list' })
+  assertEquals((list.body as { result: { tools: unknown[] } }).result.tools.length, 9)
+  for (const [tool, args] of [['create_task', { project: 'MINE', title: 'x' }], ['set_task_status', { task: 'MINE-1', status: 'done' }]] as const) {
+    const out = await handleMemberRequest(db as never, caller, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: tool, arguments: args } })
+    const result = (out.body as { result: { isError: boolean; content: { text: string }[] } }).result
+    assertEquals(result.isError, true)
+    assert(result.content[0].text.includes('Operations page'))
+  }
+  assertEquals(db.rpcCalls.length, 0)
+})
+
+async function withGrant(scope: string, project = MINE, status = 'approved') {
+  const db = await fixture()
+  db.tables.member_mcp_grants = [{ profile_id: ME, project_id: project, scope, status }]
+  db.rpcHandlers.member_mcp_create_task = (p) => ({ data: { id: 'new-id', key: 'MINE-9', title: p.p_title, status: 'todo' }, error: null })
+  db.rpcHandlers.member_mcp_set_task_status = (p) => ({ data: { key: 'MINE-1', status: p.p_status, changed: true, via: 'update' }, error: null })
+  db.rpcHandlers.find_possible_duplicates = () => ({ data: [], error: null })
+  return { db, caller: await me(db) }
+}
+
+const callTool = (db: FakeAdmin, caller: Caller, name: string, args: Record<string, unknown>) =>
+  handleMemberRequest(db as never, caller, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name, arguments: args } })
+    .then((o) => (o.body as { result: { isError: boolean; content: { text: string }[] } }).result)
+
+Deno.test('an approved grant lists only its tool and acts as the person, via the SQL function', async () => {
+  const { db, caller } = await withGrant('create_task')
+  const list = await handleMemberRequest(db as never, caller, { jsonrpc: '2.0', id: 1, method: 'tools/list' })
+  const names = (list.body as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name)
+  assert(names.includes('create_task'))
+  assert(!names.includes('set_task_status'))
+
+  const out = await callTool(db, caller, 'create_task', { project: 'MINE', title: 'New thing', assignee_email: 'bob@x.io' })
+  assertEquals(out.isError, false)
+  const call = db.rpcCalls.find((c) => c.fn === 'member_mcp_create_task')!
+  assertEquals([call.params.p_actor, call.params.p_project, call.params.p_assignee], [ME, MINE, BOB])
+  assertEquals(db.tables.agent_audit_log.at(-1)!.action_type, 'member_create_task')
+
+  // The grant does not carry over to status changes.
+  const status = await callTool(db, caller, 'set_task_status', { task: 'MINE-1', status: 'done' })
+  assertEquals(status.isError, true)
+})
+
+Deno.test('pending, declined and other-project grants give nothing', async () => {
+  for (const [status, project] of [['pending', MINE], ['declined', MINE], ['revoked', MINE], ['approved', OTHER]] as const) {
+    const { db, caller } = await withGrant('change_status', project, status)
+    const out = await callTool(db, caller, 'set_task_status', { task: 'MINE-1', status: 'done' })
+    assertEquals(out.isError, true, `${status} in ${project}`)
+    assertEquals(db.rpcCalls.filter((c) => c.fn === 'member_mcp_set_task_status').length, 0)
+  }
+})
+
+Deno.test('set_task_status: no archive/trash, assignee must be a member, SQL guard wording', async () => {
+  const { db, caller } = await withGrant('change_status')
+  for (const status of ['archived', 'deleted']) {
+    assertEquals((await callTool(db, caller, 'set_task_status', { task: 'MINE-1', status })).isError, true)
+  }
+  db.rpcHandlers.member_mcp_set_task_status = () => ({ data: null, error: { message: 'universal_task_status: only an admin can change the status of a shared task' } })
+  const shared = await callTool(db, caller, 'set_task_status', { task: 'MINE-1', status: 'done' })
+  assert(shared.content[0].text.includes('several assignees'))
+
+  const c = await withGrant('create_task')
+  const bad = await callTool(c.db, c.caller, 'create_task', { project: 'MINE', title: 'x', assignee_email: 'stranger@x.io' })
+  assert(bad.content[0].text.includes('not a member'))
 })
 
 Deno.test('add_comment: authored by the caller, mentions put in front, audited without agent_name', async () => {

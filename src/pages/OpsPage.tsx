@@ -9,6 +9,7 @@ import { canViewActivityLog } from '@/lib/permissions'
 import { JiraImportWizard } from '@/components/jira/JiraImportWizard'
 import { JiraQuickSync } from '@/components/jira/JiraQuickSync'
 import { McpConnectPanel } from '@/components/ops/McpConnectPanel'
+import { McpGrantAdminPanel } from '@/components/ops/McpGrants'
 import {
   callLLM,
   DEFAULT_MODELS,
@@ -617,6 +618,8 @@ export function OpsPage() {
         </section>
 
         {jiraWizardOpen && <JiraImportWizard onClose={() => setJiraWizardOpen(false)} />}
+
+        {profile?.role === 'admin' && <McpGrantAdminPanel />}
 
         <McpConnectPanel />
 

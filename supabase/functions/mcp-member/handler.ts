@@ -2,9 +2,23 @@
 // purpose: that one serves the operator's full tool set and must not change.
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.49.8'
 
-import type { Caller } from './caller.ts'
-import { MEMBER_INSTRUCTIONS, MEMBER_TOOL_SCHEMAS } from './schema.ts'
-import { type FileContent, MEMBER_TOOL_HANDLERS, ToolError } from './tools.ts'
+import type { Caller, GrantScope } from './caller.ts'
+import { GRANTED_TOOL_SCHEMAS, MEMBER_INSTRUCTIONS, MEMBER_TOOL_SCHEMAS } from './schema.ts'
+import { type FileContent, MEMBER_TOOL_HANDLERS, type MemberToolHandler, ToolError } from './tools.ts'
+import { memberCreateTask, memberSetTaskStatus } from './writeTools.ts'
+
+const GRANTED_HANDLERS: Record<keyof typeof GRANTED_TOOL_SCHEMAS, { scope: GrantScope; handler: MemberToolHandler }> = {
+  create_task: { scope: 'create_task', handler: memberCreateTask },
+  set_task_status: { scope: 'change_status', handler: memberSetTaskStatus },
+}
+
+/** Which granted tools this caller has in at least one project, and where. */
+function grantedTools(caller: Caller) {
+  return (Object.keys(GRANTED_HANDLERS) as (keyof typeof GRANTED_HANDLERS)[]).flatMap((name) => {
+    const keys = caller.projects.filter((p) => caller.grants.get(p.id)?.has(GRANTED_HANDLERS[name].scope)).map((p) => p.key)
+    return keys.length ? [{ name, keys }] : []
+  })
+}
 
 type JsonRpcId = string | number | null
 
@@ -53,24 +67,33 @@ export async function handleMemberRequest(admin: SupabaseClient, caller: Caller,
 
   if (method === 'initialize') {
     const asked = typeof request.params?.protocolVersion === 'string' ? request.params.protocolVersion : ''
+    const granted = grantedTools(caller)
+    const grantsLine = granted.length
+      ? `\nExtra rights approved for this person: ${granted.map((g) => `${g.name} in ${g.keys.join(', ')}`).join('; ')}. Use them only in those projects, and agree each change with your human first.`
+      : ''
     return success(id, {
       protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
       capabilities: { tools: {} },
       serverInfo: SERVER_INFO,
-      instructions: `${MEMBER_INSTRUCTIONS}\nYou are acting as ${caller.fullName || caller.email} (${caller.email}).`,
+      instructions: `${MEMBER_INSTRUCTIONS}${grantsLine}\nYou are acting as ${caller.fullName || caller.email} (${caller.email}).`,
     })
   }
   if (method === 'ping') return success(id, {})
-  if (method === 'tools/list') return success(id, { tools: MEMBER_TOOL_SCHEMAS })
+  if (method === 'tools/list') {
+    return success(id, { tools: [...MEMBER_TOOL_SCHEMAS, ...grantedTools(caller).map((g) => GRANTED_TOOL_SCHEMAS[g.name])] })
+  }
 
   if (method === 'tools/call') {
     const name = request.params?.name
     const args = (request.params?.arguments ?? {}) as Record<string, unknown>
-    if (typeof name !== 'string' || !(name in MEMBER_TOOL_HANDLERS)) {
-      return failure(id, -32602, `Unknown tool "${String(name)}". This is personal read-and-comment access: tasks cannot be changed through it.`)
+    const handler = typeof name === 'string'
+      ? (MEMBER_TOOL_HANDLERS[name] ?? GRANTED_HANDLERS[name as keyof typeof GRANTED_HANDLERS]?.handler)
+      : undefined
+    if (!handler) {
+      return failure(id, -32602, `Unknown tool "${String(name)}". This is personal access: reading, comments, and — only where a super admin approved it — creating tasks and changing status.`)
     }
     try {
-      const result = await MEMBER_TOOL_HANDLERS[name](admin, caller, args)
+      const result = await handler(admin, caller, args)
       const content = (result as FileContent)?.kind === 'file'
         ? fileToContent(result as FileContent)
         : [{ type: 'text', text: JSON.stringify(result) }]

@@ -3,6 +3,7 @@ import { Check, Copy, KeyRound, LoaderCircle, PlugZap, ShieldCheck, Trash2 } fro
 import { supabase } from '@/lib/supabase'
 import { useI18n } from '@/lib/i18n'
 import { formatDate } from '@/lib/format'
+import { McpGrantRequestForm } from '@/components/ops/McpGrants'
 
 // Personal MCP access for any project member: issue a token, pick a client,
 // copy a ready config. The server side is supabase/functions/mcp-member —
@@ -31,7 +32,7 @@ const COPY = {
     can: 'Your agent can',
     canList: ['read tasks, comments and the project map in projects you are a member of', 'open and download attachments', 'add comments as you — what was done, whom it concerns (@mentions notify people)'],
     cannot: 'It cannot',
-    cannotList: ['change tasks: title, description, status, assignee, files', 'see projects you are not a member of', 'do anything after you revoke the token or leave the project'],
+    cannotList: ['change tasks: title, description, assignee, files, archive', 'create tasks or change status — unless a super admin grants it on request (below)', 'see projects you are not a member of; anything after you revoke the token or leave the project'],
     step1: '1. Create a personal token',
     labelPlaceholder: 'Where it is used, e.g. "Codex, work laptop"',
     create: 'Create token',
@@ -68,7 +69,7 @@ const COPY = {
     can: 'Агент может',
     canList: ['читать задачи, комментарии и карту проекта — в проектах, где вы участник', 'открывать и скачивать вложения', 'добавлять комментарии от вашего имени — что сделано, кого касается (@упоминания присылают уведомления)'],
     cannot: 'Агент не может',
-    cannotList: ['менять задачи: заголовок, описание, статус, исполнителя, файлы', 'видеть проекты, где вы не участник', 'ничего — после отзыва токена или выхода из проекта'],
+    cannotList: ['менять задачи: заголовок, описание, исполнителя, файлы, архив', 'создавать задачи и менять статус — только если супер-админ выдаст право по запросу (ниже)', 'видеть проекты, где вы не участник; ничего — после отзыва токена или выхода из проекта'],
     step1: '1. Создайте личный токен',
     labelPlaceholder: 'Где используется, например «Codex, рабочий ноутбук»',
     create: 'Создать токен',
@@ -314,6 +315,8 @@ export function McpConnectPanel() {
 
       <h3 className="mt-5 text-sm font-semibold text-slate-900">{c.step3}</h3>
       <p className="mt-1 text-sm text-slate-600">{c.prompt}</p>
+
+      <McpGrantRequestForm />
 
       <h3 className="mt-5 text-sm font-semibold text-slate-900">{c.tokens}</h3>
       {loading ? (

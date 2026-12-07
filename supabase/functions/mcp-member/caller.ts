@@ -18,6 +18,14 @@ export interface Caller {
   tokenId: string
   tokenLabel: string
   projects: CallerProject[]
+  /** Approved extra rights (member_mcp_grants), per project id. Rechecked in SQL at every write. */
+  grants: Map<string, Set<GrantScope>>
+}
+
+export type GrantScope = 'create_task' | 'change_status'
+
+export function hasGrant(caller: Caller, projectId: string, scope: GrantScope): boolean {
+  return caller.grants.get(projectId)?.has(scope) === true
 }
 
 const TOKEN_RE = /^qira_[0-9a-f]{64}$/
@@ -87,6 +95,20 @@ export async function authenticate(admin: SupabaseClient, token: string, now = n
     }
   }
 
+  // Only grants in projects the person is still in count.
+  const grants = new Map<string, Set<GrantScope>>()
+  const { data: grantRows, error: grantsError } = await admin
+    .from('member_mcp_grants')
+    .select('project_id, scope')
+    .eq('profile_id', profile.id)
+    .eq('status', 'approved')
+  if (grantsError) console.error('[mcp-member] grants lookup failed', grantsError.message)
+  for (const g of grantRows ?? []) {
+    if (!projects.some((p) => p.id === g.project_id)) continue
+    if (!grants.has(g.project_id)) grants.set(g.project_id, new Set())
+    grants.get(g.project_id)!.add(g.scope as GrantScope)
+  }
+
   // Best-effort "last used", at most every few minutes.
   if (!row.last_used_at || now.getTime() - new Date(row.last_used_at).getTime() > TOUCH_EVERY_MS) {
     const { error: touchError } = await admin.from('member_mcp_tokens').update({ last_used_at: now.toISOString() }).eq('id', row.id)
@@ -101,5 +123,6 @@ export async function authenticate(admin: SupabaseClient, token: string, now = n
     tokenId: row.id,
     tokenLabel: row.label,
     projects,
+    grants,
   }
 }

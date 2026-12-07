@@ -104,7 +104,7 @@ export const MEMBER_TOOL_SCHEMAS = [
   {
     name: 'add_comment',
     description:
-      'Add a comment to a live task, as the person this token belongs to — the only change this server can make. Use it to report work: what was done (with links to the PR / commit / branch), what is left or blocked, and whom it concerns (mention_emails — they get notified). Show the text to your human and get their OK before posting; one summary per piece of work, not a running log. You cannot change the task itself (status, description, assignee): if it needs changing, say so in the comment.',
+      'Add a comment to a live task, as the person this token belongs to. Use it to report work: what was done (with links to the PR / commit / branch), what is left or blocked, and whom it concerns (mention_emails — they get notified). Show the text to your human and get their OK before posting; one summary per piece of work, not a running log. To change the task itself (description, assignee — or status without the approved right), say so in the comment.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -121,6 +121,43 @@ export const MEMBER_TOOL_SCHEMAS = [
   },
 ]
 
+/** Listed only for a person with an approved grant (member_mcp_grants) in some project. */
+export const GRANTED_TOOL_SCHEMAS = {
+  create_task: {
+    name: 'create_task',
+    description:
+      'Create a task, as the person this token belongs to (they become its reporter) — only in projects where a super admin approved this right for them. Requirements go in the description. Agree on the title and text with your human first. Check possible_duplicates in the answer and tell your human about them.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'Project key.' },
+        title: { type: 'string' },
+        description: { type: 'string', description: 'The requirements (markdown).' },
+        issue_type: { type: 'string', enum: ['task', 'story', 'bug'] },
+        priority: { type: 'string', enum: ['lowest', 'low', 'medium', 'high', 'highest'] },
+        assignee_email: { type: 'string', description: 'A project member. Omit to leave unassigned.' },
+        epic: { type: 'string', description: 'Epic key or title in the project.' },
+        sprint: { type: 'string', description: 'Sprint name in the project.' },
+      },
+      required: ['project', 'title'],
+    },
+  },
+  set_task_status: {
+    name: 'set_task_status',
+    description:
+      'Change a task\'s status, as the person this token belongs to — only in projects where a super admin approved this right for them, and only as far as the app lets that person. todo → in_progress on your own (or an unassigned) task is "take into work": "comment" is required (at least 15 characters: what you understood, where you start). in_progress → todo also needs "comment" (why). Tasks with several assignees: only a project manager changes the status. Archive and trash are not available.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', description: 'Task key or id.' },
+        status: { type: 'string', enum: ['todo', 'in_progress', 'done', 'cancelled'] },
+        comment: { type: 'string', description: 'Required when taking into work or returning to To do; posted on the task.' },
+      },
+      required: ['task', 'status'],
+    },
+  },
+} as const
+
 export const MEMBER_INSTRUCTIONS =
-  'Qira, personal access. You act as one person, in the projects they are a member of. You can READ tasks, comments, attachments and the project map, and ADD COMMENTS. You cannot create, edit, move, close or delete anything — do not look for a way to.\n' +
+  'Qira, personal access. You act as one person, in the projects they are a member of. You can READ tasks, comments, attachments and the project map, and ADD COMMENTS. Unless extra rights are listed below, you cannot create, edit, move, close or delete anything — do not look for a way to. Editing titles/descriptions, archiving and deleting are never available here.\n' +
   'Typical flow: list_projects → search_tasks / list_tasks → get_task (requirements are in the description; read all comments if truncated) → read_attachment for small files, get_attachment_url + curl for files you need on disk → do the work outside Qira → add_comment with what was done, links (PR/commit), what is left, and mention_emails for whom it concerns. Get your human\'s OK on the comment text before posting.'
