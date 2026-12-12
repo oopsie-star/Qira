@@ -13,8 +13,12 @@ Deno.serve(async (request) => {
     return json(500, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Server misconfigured' } })
   }
 
+  // x-qira-actor-email: tells the notification triggers who made a change
+  // (the agent profile), so they word messages right and don't notify it.
+  const agentEmail = Deno.env.get('MCP_AGENT_EMAIL')?.trim() ?? ''
   const admin = createClient(supabaseUrl, supabaseServiceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    ...(agentEmail ? { global: { headers: { 'x-qira-actor-email': agentEmail } } } : {}),
   })
 
   // OAuth shim routes (/.well-known/*, /authorize, /token) — see oauth.ts.

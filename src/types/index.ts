@@ -478,6 +478,8 @@ export interface TaskComment {
   folded_into_description?: boolean
   /** 'take_in_work' / 'return_to_todo' for the comments those actions post. */
   comment_type?:            'comment' | 'take_in_work' | 'return_to_todo'
+  /** The comment this one answers (same task); its author is notified. */
+  reply_to_comment_id?:     string | null
   /** Why it was archived, as given by whoever archived it. */
   archive_reason?:          string | null
   edited_at?:               string | null

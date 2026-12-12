@@ -30,6 +30,8 @@ type RequestPayload = {
   exclude_profile_id?: string | null
   /** In-app notification_type used when this function writes the rows itself. */
   notification_type?: string
+  /** Set by the current app; task calls without kind 'unblocked' come from stale tabs and are ignored. */
+  kind?: string
 }
 
 const corsHeaders = {
@@ -100,6 +102,15 @@ Deno.serve(async (req) => {
   const recipientGroup = body.recipient_group
   if (!projectId || !subject) {
     return json(400, { error: 'project_id and subject are required.' })
+  }
+
+  // Task notifications are sent by the server now (notify-dispatch, from the
+  // tasks / task_comments triggers in 20261212000000_server_notifications.sql).
+  // The current app calls this with a task_id only for "unblocked" (marked
+  // kind: 'unblocked'); an old tab still open sends unmarked task calls,
+  // which must not double every Telegram message.
+  if (taskId && body.kind !== 'unblocked') {
+    return json(200, { skipped: 'task notifications are sent by notify-dispatch', email: { sent: 0, failed: 0 }, telegram: { sent: 0, failed: 0 } })
   }
   if (!recipientIds.length && !telegramRecipientIds.length && !recipientGroup) {
     return json(400, { error: 'One of recipient_ids, telegram_recipient_ids, or recipient_group is required.' })

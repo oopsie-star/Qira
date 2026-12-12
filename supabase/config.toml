@@ -27,3 +27,8 @@ verify_jwt = false
 # /t/<token> path), not a Supabase JWT — same reasoning as mcp-server.
 [functions.mcp-member]
 verify_jwt = false
+
+# Notification dispatcher: woken by the database (pg_net / pg_cron) with the
+# x-qira-dispatch-secret header (NOTIFY_DISPATCH_SECRET), never by a browser.
+[functions.notify-dispatch]
+verify_jwt = false

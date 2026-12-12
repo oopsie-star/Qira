@@ -178,8 +178,8 @@ Deno.test('add_comment: authored by the caller, mentions put in front, audited w
   assertEquals(comment.body, '@Bob Builder\nDone: PR #12')
   const audit = db.tables.agent_audit_log[0]
   assertEquals([audit.agent_type, audit.agent_name, audit.action_type, audit.agent_profile_id], ['mcp', undefined, 'member_add_comment', ME])
-  // Bob is mentioned → one "mentioned you", not also "commented on".
-  assertEquals(db.tables.notifications.map((n) => [n.profile_id, n.title]), [[BOB, 'Me Myself mentioned you']])
+  // Notifications come from the server (comment insert trigger → notify-dispatch), not from here.
+  assertEquals(db.tables.notifications, [])
   // The task itself is untouched.
   assertEquals(db.updated.filter((u) => u.table === 'tasks').length, 0)
 })

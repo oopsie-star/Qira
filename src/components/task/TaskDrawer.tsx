@@ -1,7 +1,7 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { TaskDuplicatePanel } from '@/components/common/Duplicates'
-import { Archive, Calendar, ChevronDown, ChevronLeft, ChevronRight, Flag, Link2, MessageSquare, Paperclip, Play, Plus, Send, RotateCcw, ShieldAlert, Sparkles, Timer, Trash2, Wand2, X } from 'lucide-react'
+import { Archive, Calendar, ChevronDown, ChevronLeft, ChevronRight, CornerUpLeft, Flag, Link2, MessageSquare, Paperclip, Play, Plus, Send, RotateCcw, ShieldAlert, Sparkles, Timer, Trash2, Wand2, X } from 'lucide-react'
 import { callLLM, getLLMConfig } from '@/lib/ai'
 import type { LLMMessage } from '@/lib/ai'
 import { supabase } from '@/lib/supabase'
@@ -33,7 +33,7 @@ import { useStore, type EditPolicy } from '@/store'
 import { workStartedSummary } from '@/lib/workStart'
 import { checkAppVersion, useAppIsStale } from '@/lib/appVersion'
 import { getErrorMessage } from '@/lib/errors'
-import { isArchivedStatus, isUniversalTask, type IssuePriority, type IssueType, type Profile, type Task, type TaskLinkType, type TaskStatus } from '@/types'
+import { isArchivedStatus, isUniversalTask, type IssuePriority, type IssueType, type Profile, type Task, type TaskComment, type TaskLinkType, type TaskStatus } from '@/types'
 
 const agentBadgeClasses: Record<string, string> = {
   claude: 'bg-indigo-100 text-indigo-700',
@@ -167,6 +167,8 @@ export function TaskDrawer() {
   const [draftLabels, setDraftLabels] = useState('')
   const [subtaskTitle, setSubtaskTitle] = useState('')
   const [commentBody, setCommentBody] = useState('')
+  // The comment being answered: its author is notified ("replied to your comment").
+  const [replyTo, setReplyTo] = useState<TaskComment | null>(null)
   const [commentArchiveOpen, setCommentArchiveOpen] = useState(false)
   // Stage 4a: asking before a started task's text is saved.
   const [editPrompt, setEditPrompt] = useState<{ policy: EditPolicy; resolve: (choice: EditChoice) => void } | null>(null)
@@ -252,6 +254,7 @@ export function TaskDrawer() {
     setSubtaskTitle('')
     setCommentBody('')
     setCommentFiles([])
+    setReplyTo(null)
     setLinkType('blocks')
     setLinkedTaskId('')
     setPrototypeOpen(false)
@@ -436,8 +439,9 @@ export function TaskDrawer() {
         if (!error) uploadedPaths.push(path)
       }
       const mentionedIds = extractMentionedIds(commentBody, members)
-      await createTaskComment(currentTask.id, commentBody, uploadedPaths, mentionedIds)
+      await createTaskComment(currentTask.id, commentBody, uploadedPaths, mentionedIds, replyTo?.id ?? null)
       setCommentBody('')
+      setReplyTo(null)
       setCommentFiles([])
       setMention(null)
     } finally {
@@ -464,6 +468,22 @@ export function TaskDrawer() {
       const el = commentRef.current
       if (el) { el.focus(); el.setSelectionRange(pos, pos) }
     })
+  }
+
+  function startReply(comment: TaskComment) {
+    setReplyTo(comment)
+    requestAnimationFrame(() => {
+      const el = commentRef.current
+      if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }) }
+    })
+  }
+
+  function jumpToComment(commentId: string) {
+    const el = document.getElementById(`comment-${commentId}`)
+    if (!el) return
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    el.classList.add('ring-2', 'ring-qira-pistachio')
+    window.setTimeout(() => el.classList.remove('ring-2', 'ring-qira-pistachio'), 1600)
   }
 
   function handleCommentFileInput(event: ChangeEvent<HTMLInputElement>) {
@@ -884,6 +904,24 @@ export function TaskDrawer() {
               </div>
 
               <div className="relative mt-4 rounded-2xl bg-slate-50 p-3">
+                {replyTo && (
+                  <div className="mb-2 flex items-start gap-2 rounded-xl border-l-4 border-qira-pistachio bg-surface-card px-3 py-2 text-xs text-slate-600">
+                    <CornerUpLeft size={13} className="mt-0.5 shrink-0 text-qira-pistachio-dk" />
+                    <p className="min-w-0 flex-1">
+                      <span className="font-semibold text-slate-800">{t('comments.replyingTo', { name: formatPerson(replyTo.author) || '—' })}</span>
+                      <span className="block truncate text-slate-500">{replyTo.body.replace(/\s+/g, ' ').slice(0, 160)}</span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setReplyTo(null)}
+                      className="shrink-0 rounded-lg p-1 text-slate-400 transition hover:bg-slate-50 hover:text-slate-700"
+                      title={t('comments.cancelReply')}
+                      aria-label={t('comments.cancelReply')}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                )}
                 <textarea
                   ref={commentRef}
                   value={commentBody}
@@ -965,8 +1003,12 @@ export function TaskDrawer() {
                       currentTask.status
                     )
 
+                    const repliedTo = comment.reply_to_comment_id
+                      ? [...taskComments, ...archivedTaskComments].find((item) => item.id === comment.reply_to_comment_id) ?? null
+                      : null
+
                     return (
-                    <div key={comment.id} className="rounded-2xl bg-slate-50 p-4">
+                    <div key={comment.id} id={`comment-${comment.id}`} className="rounded-2xl bg-slate-50 p-4 transition">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
                           <UserAvatar profile={comment.author} size={32} muted={!comment.author} />
@@ -975,6 +1017,16 @@ export function TaskDrawer() {
                             <p className="text-xs text-slate-500">{formatDate(locale, comment.created_at)}</p>
                           </div>
                         </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startReply(comment)}
+                          className="inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-semibold text-slate-500 transition hover:bg-surface-card hover:text-slate-800"
+                          title={t('comments.reply')}
+                        >
+                          <CornerUpLeft size={14} />
+                          <span className="hidden sm:inline">{t('comments.reply')}</span>
+                        </button>
                         {canDeleteComment && (
                           <button
                             type="button"
@@ -987,7 +1039,26 @@ export function TaskDrawer() {
                             <Archive size={15} />
                           </button>
                         )}
+                        </div>
                       </div>
+                      {comment.reply_to_comment_id && (
+                        <button
+                          type="button"
+                          onClick={() => repliedTo && jumpToComment(repliedTo.id)}
+                          disabled={!repliedTo}
+                          className="mt-2 flex w-full items-start gap-2 rounded-xl border-l-4 border-slate-300 bg-surface-card px-3 py-1.5 text-left text-xs text-slate-500 transition hover:border-qira-pistachio disabled:cursor-default"
+                        >
+                          <CornerUpLeft size={12} className="mt-0.5 shrink-0" />
+                          {repliedTo ? (
+                            <span className="min-w-0">
+                              <span className="font-semibold text-slate-700">{t('comments.inReplyTo', { name: formatPerson(repliedTo.author) || '—' })}</span>
+                              <span className="block truncate">{repliedTo.body.replace(/\s+/g, ' ').slice(0, 160)}</span>
+                            </span>
+                          ) : (
+                            <span>{t('comments.replyTargetGone')}</span>
+                          )}
+                        </button>
+                      )}
                       <MarkdownRenderer source={comment.body} members={members} className="mt-2" />
                     </div>
                     )

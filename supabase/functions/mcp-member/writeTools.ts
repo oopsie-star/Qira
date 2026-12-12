@@ -44,28 +44,6 @@ async function audit(admin: SupabaseClient, caller: Caller, row: { project_id: s
   if (error) console.error('[mcp-member] agent_audit_log failed', error.message)
 }
 
-async function notify(admin: SupabaseClient, rows: { profile_id: string; title: string }[], common: { project_id: string; task_id: string; body: string }, telegramIds: string[], subject: string) {
-  if (rows.length) {
-    const { error } = await admin.from('notifications').insert(rows.map((r) => ({ ...r, ...common, notification_type: 'automation' })))
-    if (error) console.error('[mcp-member] notifications failed', error.message)
-  }
-  const supabaseUrl = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-  if (!supabaseUrl || !serviceKey || (!rows.length && !telegramIds.length)) return
-  try {
-    await fetch(`${supabaseUrl}/functions/v1/send-task-notification`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        recipient_ids: rows.map((r) => r.profile_id), telegram_recipient_ids: telegramIds,
-        project_id: common.project_id, task_id: common.task_id, subject, body_text: common.body,
-      }),
-    })
-  } catch (error) {
-    console.error('[mcp-member] notification failed', error)
-  }
-}
-
 async function projectMemberIds(admin: SupabaseClient, projectId: string): Promise<{ id: string; email: string }[]> {
   const { data, error } = await admin.from('project_members').select('profile_id, profiles(id, email)').eq('project_id', projectId)
   if (error) throw new ToolError(`Failed to load project members: ${error.message}`)
@@ -123,9 +101,7 @@ export async function memberCreateTask(admin: SupabaseClient, caller: Caller, ar
   if (error) throw sqlError(error.message)
   const created = data as { id: string; key: string; title: string; status: string }
 
-  const authorName = caller.fullName || caller.email
-  await notify(admin, [], { project_id: project.id, task_id: created.id, body: created.title },
-    members.map((m) => m.id).filter((id) => id !== caller.profileId), `${authorName} created ${created.key}`)
+  // The assignee hears about it from the server (tasks insert trigger → notify-dispatch).
 
   const dups = await possibleDuplicates(admin, project.id, created.title, created.id, epic?.id ?? null).catch(() => [])
   const result = {
@@ -166,17 +142,8 @@ export async function memberSetTaskStatus(admin: SupabaseClient, caller: Caller,
   if (error) throw sqlError(error.message)
   const out = data as { key: string; status: string; changed: boolean; via?: string }
 
-  if (out.changed) {
-    // As the app does: the assignee moving it tells the author; anyone else tells the assignees and the author.
-    const assignees = task.assignee_ids?.length ? task.assignee_ids : task.assignee_id ? [task.assignee_id] : []
-    const recipients = [...new Set(assignees.includes(caller.profileId) ? [task.reporter_id] : [...assignees, task.reporter_id])]
-      .filter((id): id is string => typeof id === 'string' && id !== caller.profileId)
-    const actorName = caller.fullName || caller.email
-    const title = `${actorName} moved ${task.key} to ${out.status.replace('_', ' ')}`
-    const members = await projectMemberIds(admin, task.project_id).catch(() => [])
-    await notify(admin, recipients.map((id) => ({ profile_id: id, title })), { project_id: task.project_id, task_id: task.id, body: task.title },
-      members.map((m) => m.id).filter((id) => id !== caller.profileId), title)
-  }
+  // The author and assignees hear about a status change from the server
+  // (tasks update trigger → notify-dispatch).
 
   await audit(admin, caller, {
     project_id: task.project_id, task_id: task.id, action_type: 'member_set_task_status',

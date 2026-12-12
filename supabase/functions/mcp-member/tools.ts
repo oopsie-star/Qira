@@ -282,21 +282,6 @@ export function mentionedIdsInBody(body: string, members: { id: string; full_nam
   return [...ids]
 }
 
-async function sendNotification(payload: Record<string, unknown>) {
-  const supabaseUrl = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, '')
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-  if (!supabaseUrl || !serviceKey) return
-  try {
-    await fetch(`${supabaseUrl}/functions/v1/send-task-notification`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-  } catch (error) {
-    console.error('[mcp-member] notification failed', error)
-  }
-}
-
 async function memberAddComment(admin: SupabaseClient, caller: Caller, args: Record<string, unknown>) {
   const task = await requireTask(admin, caller, args.task)
   if (isHiddenTaskStatus(task.status)) throw new ToolError(`${task.key} is archived — comments go on live tasks.`)
@@ -353,41 +338,10 @@ async function memberAddComment(admin: SupabaseClient, caller: Caller, args: Rec
   })
   if (activityError) console.error('[mcp-member] comment_added activity failed', activityError.message)
 
-  // Notifications, as the app sends them for a comment: the mentioned people
-  // ("mentioned you"), then the task's author, assignees and earlier
-  // commenters ("commented on"), and the project-wide Telegram broadcast.
+  // Notifications (reply target, mentioned people, author/assignees/thread,
+  // super admins) are sent by the server from the comment insert itself —
+  // notify-dispatch, 20261212000000_server_notifications.sql.
   const mentioned = mentionedIdsInBody(body, members).filter((id) => id !== caller.profileId)
-  const { data: threadRows } = await admin.from('task_comments').select('author_id').eq('task_id', task.id)
-  const others = [...new Set([
-    task.reporter_id,
-    task.assignee_id,
-    ...(task.assignee_ids ?? []),
-    ...(threadRows ?? []).map((r) => r.author_id as string),
-  ])].filter((id): id is string => typeof id === 'string' && id !== caller.profileId && !mentioned.includes(id))
-
-  const authorName = caller.fullName || caller.email
-  const preview = `${task.key}: ${body.slice(0, 140)}`
-  const notificationRows = [
-    ...mentioned.map((id) => ({ profile_id: id, title: `${authorName} mentioned you` })),
-    ...others.map((id) => ({ profile_id: id, title: `${authorName} commented on ${task.key}` })),
-  ].map((r) => ({ ...r, project_id: task.project_id, task_id: task.id, notification_type: 'comment', body: preview }))
-  if (notificationRows.length) {
-    const { error: notifyError } = await admin.from('notifications').insert(notificationRows)
-    if (notifyError) console.error('[mcp-member] in-app notifications failed', notifyError.message)
-  }
-  if (mentioned.length) {
-    await sendNotification({
-      recipient_ids: mentioned, telegram_recipient_ids: [], project_id: task.project_id, task_id: task.id,
-      subject: `${authorName} mentioned you`, body_text: preview,
-    })
-  }
-  const broadcast = members.map((m) => m.id).filter((id) => id !== caller.profileId)
-  if (others.length || broadcast.length) {
-    await sendNotification({
-      recipient_ids: others, telegram_recipient_ids: broadcast, project_id: task.project_id, task_id: task.id,
-      subject: `${authorName} commented on ${task.key}`, body_text: preview,
-    })
-  }
 
   const result = { id: comment.id, task_key: task.key, created_at: comment.created_at, author_email: caller.email, mentioned_count: mentioned.length }
   const { error: auditError } = await admin.from('agent_audit_log').insert({

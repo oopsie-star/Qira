@@ -512,7 +512,8 @@ interface AppState {
   createPortfolioItem: (fields: Partial<PortfolioItem>) => Promise<PortfolioItem | null>
   createTask: (fields: Partial<Task>) => Promise<Task | null>
   createSubtask: (parentTaskId: string, title: string) => Promise<Task | null>
-  createTaskComment: (taskId: string, body: string, attachments?: string[], mentionedProfileIds?: string[]) => Promise<void>
+  /** mentionedProfileIds is no longer used for delivery — the server reads mentions from the body. */
+  createTaskComment: (taskId: string, body: string, attachments?: string[], mentionedProfileIds?: string[], replyToCommentId?: string | null) => Promise<void>
   createTaskLink: (sourceTaskId: string, targetTaskId: string, linkType: TaskLinkType) => Promise<TaskLink | null>
   createProjectWebhook: (fields: Pick<ProjectWebhook, 'name' | 'endpoint_url' | 'events' | 'secret' | 'webhook_type'>) => Promise<ProjectWebhook | null>
   testProjectWebhook: (webhook: ProjectWebhook) => Promise<{ ok: boolean; error?: string }>
@@ -692,6 +693,7 @@ export const useStore = create<AppState>((set, get) => {
           task_id: taskId,
           subject: title,
           body_text: body,
+          kind: notificationType,
           ...(linkPath ? { link_path: linkPath } : {}),
         },
       })
@@ -2008,20 +2010,9 @@ export const useStore = create<AppState>((set, get) => {
       task: data,
     }, (data as Task).id)
 
-    // Telegram-only broadcast (recipientIds empty — no email/in-app change
-    // for task creation, only the wide Telegram audience the team asked for).
+    // Assignees hear about the new task from the server (tasks insert trigger
+    // → notify-dispatch), whoever created it and from wherever.
     const createdTask = data as Task
-    await notifyRecipients([], {
-      projectId: activeProjectId,
-      taskId: createdTask.id,
-      notificationType: 'automation',
-      title: fields.parent_task_id
-        ? `${profile.full_name || profile.email} created a subtask: ${createdTask.key}`
-        : `${profile.full_name || profile.email} created ${createdTask.key}`,
-      body: createdTask.title,
-      telegramRecipientIds: allProjectMemberIdsExcept(profile.id),
-    })
-
     return createdTask
   },
 
@@ -2065,7 +2056,7 @@ export const useStore = create<AppState>((set, get) => {
     return subtask
   },
 
-  createTaskComment: async (taskId, body, attachments, mentionedProfileIds) => {
+  createTaskComment: async (taskId, body, attachments, _mentionedProfileIds, replyToCommentId) => {
     const profile = get().profile
     const currentTask = get().tasks.find((task) => task.id === taskId)
     const trimmedBody = body.trim()
@@ -2079,6 +2070,7 @@ export const useStore = create<AppState>((set, get) => {
         author_id: profile.id,
         body: trimmedBody,
         attachments: attachments ?? [],
+        ...(replyToCommentId ? { reply_to_comment_id: replyToCommentId } : {}),
       })
       .select(TASK_COMMENT_SELECT)
       .single()
@@ -2087,46 +2079,9 @@ export const useStore = create<AppState>((set, get) => {
       set((state) => ({ taskComments: [...state.taskComments, data as TaskComment] }))
     }
 
-    // Notify: whoever was @mentioned, plus the task author, assignee(s), and
-    // everyone who has previously commented on this task ("thread
-    // participants") — never the commenter themselves, and never doubled up
-    // between the two groups.
-    const authorName = profile.full_name || profile.email
-    const commentBodyPreview = `${currentTask.key}: ${trimmedBody.slice(0, 140)}`
-
-    const mentionedRecipients = dedupeRecipients(mentionedProfileIds ?? [], profile.id)
-    if (mentionedRecipients.length) {
-      await notifyRecipients(mentionedRecipients, {
-        projectId: currentTask.project_id,
-        taskId,
-        notificationType: 'comment',
-        title: `${authorName} mentioned you`,
-        body: commentBodyPreview,
-        // The broad "commented on" broadcast below already reaches every
-        // project member (mentioned people included) on Telegram — skip it
-        // here so a mentioned person doesn't get two Telegram messages.
-        telegramRecipientIds: [],
-      })
-    }
-
-    const threadParticipantIds = get().taskComments
-      .filter((comment) => comment.task_id === taskId)
-      .map((comment) => comment.author_id)
-    const otherRecipients = dedupeRecipients(
-      [currentTask.reporter_id, currentTask.assignee_id, ...currentTask.assignee_ids, ...threadParticipantIds],
-      profile.id,
-    ).filter((id) => !mentionedRecipients.includes(id))
-    // Unconditional (not gated on otherRecipients.length): the wide Telegram
-    // broadcast should fire on every comment even when email has nobody to
-    // notify (e.g. an unassigned task with no prior thread).
-    await notifyRecipients(otherRecipients, {
-      projectId: currentTask.project_id,
-      taskId,
-      notificationType: 'comment',
-      title: `${authorName} commented on ${currentTask.key}`,
-      body: commentBodyPreview,
-      telegramRecipientIds: allProjectMemberIdsExcept(profile.id),
-    })
+    // Notifications (reply target, @mentions, author/assignees/thread, super
+    // admins) are sent by the server from the insert itself — notify-dispatch,
+    // 20261212000000_server_notifications.sql.
 
     await supabase.from('task_activities').insert({
       project_id: currentTask.project_id,
@@ -2330,45 +2285,8 @@ export const useStore = create<AppState>((set, get) => {
         }, nextTask.id)
       }
 
-      // Notify "the other side" of a status change: if the assignee moved
-      // it, tell the author; if the author (or anyone else) moved it, tell
-      // the assignee(s). Covers "assignee starts work" and "author/PM
-      // updates progress" symmetrically without a special-cased status.
-      if (profile && previousTask.status !== nextTask.status) {
-        const assigneeIds = nextTask.assignee_ids.length ? nextTask.assignee_ids : [nextTask.assignee_id]
-        const actorName = profile.full_name || profile.email
-        const statusLabel = nextTask.status.replace('_', ' ')
-        const isActorAssignee = assigneeIds.includes(profile.id)
-        const statusRecipients = dedupeRecipients(
-          isActorAssignee ? [nextTask.reporter_id] : [...assigneeIds, nextTask.reporter_id],
-          profile.id,
-        )
-        await notifyRecipients(statusRecipients, {
-          projectId: nextTask.project_id,
-          taskId: nextTask.id,
-          notificationType: 'automation',
-          title: `${actorName} moved ${nextTask.key} to ${statusLabel}`,
-          body: nextTask.title,
-          telegramRecipientIds: allProjectMemberIdsExcept(profile.id),
-        })
-      }
-
-      // Telegram-only broadcast for newly-added attachments (email/in-app
-      // untouched — attachments never notified before this).
-      if (profile && normalizedFields.attachments) {
-        const newPaths = nextTask.attachments.filter((path) => !previousTask.attachments.includes(path))
-        if (newPaths.length) {
-          const actorName = profile.full_name || profile.email
-          await notifyRecipients([], {
-            projectId: nextTask.project_id,
-            taskId: nextTask.id,
-            notificationType: 'automation',
-            title: `${actorName} added ${newPaths.length > 1 ? `${newPaths.length} files` : 'a file'} to ${nextTask.key}`,
-            body: nextTask.title,
-            telegramRecipientIds: allProjectMemberIdsExcept(profile.id),
-          })
-        }
-      }
+      // Status, assignee, title/description and new-attachment notifications
+      // are sent by the server (tasks update trigger → notify-dispatch).
 
       if (previousTask.status !== 'done' && nextTask.status === 'done') {
         await deliverProjectWebhooks('task.completed', {
@@ -2469,21 +2387,8 @@ export const useStore = create<AppState>((set, get) => {
     await get().refreshTask(pending.taskId)
     if (get().openTaskId === pending.taskId) await get().fetchTaskContext(pending.taskId)
 
-    // Tell the task's author, as a status change always did.
-    const profile = get().profile
-    if (profile && task) {
-      const actorName = profile.full_name || profile.email
-      await notifyRecipients(dedupeRecipients([task.reporter_id], profile.id), {
-        projectId: task.project_id,
-        taskId: task.id,
-        notificationType: 'automation',
-        title: pending.kind === 'take'
-          ? `${actorName} took ${task.key} into work`
-          : `${actorName} moved ${task.key} back to To do`,
-        body: comment,
-        telegramRecipientIds: allProjectMemberIdsExcept(profile.id),
-      })
-    }
+    // The author and assignees hear about it from the server (the comment
+    // this action posts → notify-dispatch).
   },
 
   fetchDuplicatePairs: async () => {

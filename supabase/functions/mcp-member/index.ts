@@ -42,6 +42,12 @@ Deno.serve(async (request) => {
     return json(200, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })
   }
 
-  const { status, body: out } = await handleMemberRequest(admin, caller, body)
+  // Writes go through a client that names the caller (x-qira-actor), so the
+  // notification triggers know who acted — the service role has no auth.uid().
+  const actingAdmin = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { 'x-qira-actor': caller.profileId } },
+  })
+  const { status, body: out } = await handleMemberRequest(actingAdmin, caller, body)
   return out === null ? new Response(null, { status, headers: CORS }) : json(status, out)
 })

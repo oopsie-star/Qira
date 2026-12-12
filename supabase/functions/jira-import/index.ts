@@ -1626,8 +1626,12 @@ Deno.serve(async (request) => {
   const token = authorization?.replace('Bearer ', '').trim()
   if (!token) return json(401, { error: 'Missing authorization token.' })
 
+  // x-qira-notify: off — an import or sync writes hundreds of tasks at once;
+  // the notification triggers (20261212000000_server_notifications.sql) skip
+  // writes carrying it, so nobody gets a flood of "assigned to you".
   const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { 'x-qira-notify': 'off' } },
   })
 
   const { data: authData, error: authError } = await adminClient.auth.getUser(token)
