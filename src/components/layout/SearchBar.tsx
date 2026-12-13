@@ -386,11 +386,7 @@ function SectionSearch({ section }: { section: SearchSection }) {
         type="button"
         onClick={clearAll}
         disabled={!anything}
-        aria-hidden={!anything}
-        className={[
-          'h-8 shrink-0 rounded-lg px-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700',
-          anything ? '' : 'invisible',
-        ].join(' ')}
+        className="h-8 shrink-0 rounded-lg px-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-default disabled:text-slate-300 disabled:hover:bg-transparent"
       >
         {t('search.reset')}
       </button>
