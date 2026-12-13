@@ -40,6 +40,12 @@ export function SearchBar() {
         <KeySearch section={section} />
         <SectionSearch section={section} />
       </div>
+      {/* Under the search field, starting where it starts — clear of the
+          filter dropdowns that open on the right. */}
+      <div className="flex gap-2">
+        <div className="hidden w-60 shrink-0 sm:block" />
+        <AlsoFound section={section} />
+      </div>
     </div>
   )
 }
@@ -389,7 +395,6 @@ function SectionSearch({ section }: { section: SearchSection }) {
         {t('search.reset')}
       </button>
 
-      <AlsoFound section={section} />
     </>
   )
 }
@@ -475,15 +480,15 @@ function MultiSelectChip({ label, options, selected, onChange, width, searchable
               )
             })}
           </div>
-          {selected.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onChange([])}
-              className="mt-1 w-full rounded-lg border-t border-slate-100 px-2.5 py-1.5 text-left text-xs font-semibold text-slate-500 hover:bg-slate-50"
-            >
-              {t('search.clearChip')}
-            </button>
-          )}
+          {/* Always there, so the list never changes height as you tick. */}
+          <button
+            type="button"
+            onClick={() => onChange([])}
+            disabled={selected.length === 0}
+            className="mt-1 w-full rounded-lg border-t border-slate-100 px-2.5 py-1.5 text-left text-xs font-semibold text-slate-500 hover:bg-slate-50 disabled:cursor-default disabled:text-slate-300 disabled:hover:bg-transparent"
+          >
+            {t('search.clearChip')}
+          </button>
         </div>
       )}
     </div>
@@ -639,12 +644,12 @@ function AlsoFound({ section }: { section: SearchSection }) {
 
   const others = SECTION_ORDER.filter((s) => s !== section && found.counts[s] > 0)
   if (others.length === 0) {
-    return <span className="text-xs text-slate-400 sm:ml-auto">{t('search.nowhereElse')}</span>
+    return <p className="pt-1 text-xs text-slate-400">{t('search.nowhereElse')}</p>
   }
 
   const plus = found.capped ? '+' : ''
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs sm:ml-auto">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 pt-1 text-xs">
       <span className="text-slate-500">{t('search.alsoFound')}</span>
       {others.map((s) => (
         <button
