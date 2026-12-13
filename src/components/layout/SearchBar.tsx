@@ -211,7 +211,7 @@ function KeySearch({ section }: { section: SearchSection }) {
   const showList = focused && value.trim() !== '' && (suggestions.length > 0 || searched)
 
   return (
-    <div ref={boxRef} className="relative w-full sm:w-60">
+    <div ref={boxRef} className="relative w-full rounded-lg bg-slate-100 transition focus-within:bg-surface-card sm:w-60">
       <Hash size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
       {/* Grey completion drawn behind the input, aligned with what is typed. */}
       <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre py-1 pl-8 pr-2 text-sm">
@@ -228,7 +228,7 @@ function KeySearch({ section }: { section: SearchSection }) {
         aria-label={t('search.keyLabel')}
         spellCheck={false}
         autoComplete="off"
-        className="relative h-8 w-full rounded-lg border border-slate-200 bg-transparent py-1 pl-8 pr-2 text-sm text-slate-900 outline-none transition focus:border-qira-pistachio"
+        className="relative h-8 w-full rounded-lg border border-slate-300 bg-transparent py-1 pl-8 pr-2 text-sm text-slate-900 outline-none transition focus:border-qira-pistachio"
       />
       {sideHint && (
         <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500">
@@ -325,7 +325,7 @@ function SectionSearch({ section }: { section: SearchSection }) {
 
   return (
     <>
-      <div className="relative min-w-0 flex-1 basis-56 sm:max-w-md">
+      <div className="relative min-w-0 flex-1 basis-56 rounded-lg bg-slate-100 transition focus-within:bg-surface-card sm:max-w-md">
         <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           value={text}
@@ -333,14 +333,14 @@ function SectionSearch({ section }: { section: SearchSection }) {
           onKeyDown={(event) => { if (event.key === 'Escape') setText('') }}
           placeholder={t(`search.placeholder.${section}`)}
           aria-label={t(`search.placeholder.${section}`)}
-          className="h-8 w-full rounded-lg border border-slate-200 bg-transparent py-1 pl-8 pr-7 text-sm text-slate-900 outline-none transition focus:border-qira-pistachio"
+          className="h-8 w-full rounded-lg border border-slate-300 bg-transparent py-1 pl-8 pr-7 text-sm text-slate-900 outline-none transition focus:border-qira-pistachio"
         />
         {text && (
           <button
             type="button"
             onClick={() => setText('')}
             aria-label={t('search.clear')}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 transition hover:bg-slate-200 hover:text-slate-600"
           >
             <X size={13} />
           </button>
