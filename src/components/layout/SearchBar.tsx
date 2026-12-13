@@ -354,6 +354,7 @@ function SectionSearch({ section }: { section: SearchSection }) {
             options={TYPE_OPTIONS.map((value) => ({ value, label: t(`issueType.${value}`) }))}
             selected={filters.types}
             onChange={(values) => setTypes(values as IssueType[])}
+            width="w-36"
           />
           {statusOptions.length > 0 && (
             <MultiSelectChip
@@ -361,6 +362,7 @@ function SectionSearch({ section }: { section: SearchSection }) {
               options={statusOptions.map((value) => ({ value, label: t(`status.${value}`) }))}
               selected={filters.statuses.filter((s) => statusOptions.includes(s))}
               onChange={(values) => setStatuses(values as TaskStatus[])}
+              width="w-44"
             />
           )}
           <MultiSelectChip
@@ -368,20 +370,24 @@ function SectionSearch({ section }: { section: SearchSection }) {
             options={assigneeOptions}
             selected={filters.assignees}
             onChange={setAssignees}
+            width="w-52"
             searchable
           />
         </div>
       )}
 
-      {anything && (
-        <button
-          type="button"
-          onClick={clearAll}
-          className="h-8 shrink-0 rounded-lg px-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
-        >
-          {t('search.reset')}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={clearAll}
+        disabled={!anything}
+        aria-hidden={!anything}
+        className={[
+          'h-8 shrink-0 rounded-lg px-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-700',
+          anything ? '' : 'invisible',
+        ].join(' ')}
+      >
+        {t('search.reset')}
+      </button>
 
       <AlsoFound section={section} />
     </>
@@ -390,8 +396,10 @@ function SectionSearch({ section }: { section: SearchSection }) {
 
 interface ChipOption { value: string; label: string }
 
-function MultiSelectChip({ label, options, selected, onChange, searchable = false }: {
+function MultiSelectChip({ label, options, selected, onChange, width, searchable = false }: {
   label: string
+  /** Fixed width class: a long choice is cut short, the row never moves. */
+  width: string
   options: ChipOption[]
   selected: string[]
   onChange: (values: string[]) => void
@@ -427,13 +435,15 @@ function MultiSelectChip({ label, options, selected, onChange, searchable = fals
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        title={selected.length ? options.filter((o) => selected.includes(o.value)).map((o) => o.label).join(', ') : undefined}
         className={[
-          'inline-flex h-8 max-w-[14rem] items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition',
+          'inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition',
+          width,
           selected.length ? 'border-qira-pistachio bg-qira-pistachio-lt text-slate-900' : 'border-slate-200 text-slate-600 hover:bg-slate-100',
         ].join(' ')}
       >
         <span className="shrink-0">{label}{summary ? ':' : ''}</span>
-        {summary && <span className="truncate font-normal">{summary}</span>}
+        <span className="min-w-0 flex-1 truncate text-left font-normal">{summary}</span>
         <ChevronDown size={13} className="shrink-0 opacity-60" />
       </button>
       {open && (
@@ -495,7 +505,6 @@ interface Found {
   counts: Record<SearchSection, number>
   capped: boolean
   mapDiscipline: string | null
-  otherProjects: { id: string; key: string; count: number }[]
 }
 
 const HIT_COLUMNS = 'id, status, issue_type, assignee_id, assignee_ids, parent_task_id'
@@ -541,7 +550,6 @@ async function fetchRowsByIds(ids: string[]): Promise<HitRow[]> {
 
 function useFound(section: SearchSection): Found | null {
   const activeProjectId = useStore((s) => s.activeProjectId)
-  const projects = useStore((s) => s.projects)
   const { text, filters } = useSectionSearch()
   const setCommentTaskIds = useSearchStore((s) => s.setCommentTaskIds)
   const [found, setFound] = useState<Found | null>(null)
@@ -597,34 +605,22 @@ function useFound(section: SearchSection): Found | null {
         if (!row.parent_task_id && row.status !== 'archived') counts.board += 1
       }
 
+      // Only this project's sections: the search never reaches into other
+      // projects (finding a task of another project is the number field's job).
       let mapDiscipline: string | null = null
-      let otherProjects: Found['otherProjects'] = []
       if (phrase) {
         const query = parseTaskSearch(phrase)
-        const [blocks, elsewhere] = await Promise.all([
-          supabase.from('project_map_blocks').select('discipline, title, body').eq('project_id', activeProjectId),
-          supabase.rpc('search_tasks', { p_query: phrase, p_project_id: null, p_include_archived: false, p_limit: 100 }),
-        ])
+        const blocks = await supabase.from('project_map_blocks').select('discipline, title, body').eq('project_id', activeProjectId)
         const matched = ((blocks.data ?? []) as { discipline: string; title: string; body: string }[])
           .filter((b) => matchesMapBlock(b, query))
         counts.map = matched.length
         mapDiscipline = matched[0]?.discipline ?? null
-        const byProject = new Map<string, number>()
-        for (const r of (elsewhere.data ?? []) as { project_id: string }[]) {
-          if (r.project_id === activeProjectId) continue
-          byProject.set(r.project_id, (byProject.get(r.project_id) ?? 0) + 1)
-        }
-        otherProjects = [...byProject.entries()]
-          .map(([id, count]) => ({ id, key: projects.find((p) => p.id === id)?.key ?? '', count }))
-          .filter((p) => p.key)
-          .sort((a, b) => b.count - a.count)
-          .slice(0, 3)
       }
       if (request !== requestRef.current) return
-      setFound({ counts, capped, mapDiscipline, otherProjects })
+      setFound({ counts, capped, mapDiscipline })
     }, 300)
     return () => window.clearTimeout(handle)
-  }, [activeProjectId, text, effectiveFilters, projects, setCommentTaskIds])
+  }, [activeProjectId, text, effectiveFilters, setCommentTaskIds])
 
   // A new project: the old comment matches mean nothing there.
   useEffect(() => { setCommentTaskIds(null) }, [activeProjectId, setCommentTaskIds])
@@ -642,7 +638,7 @@ function AlsoFound({ section }: { section: SearchSection }) {
   if (!found || !currentKey) return null
 
   const others = SECTION_ORDER.filter((s) => s !== section && found.counts[s] > 0)
-  if (others.length === 0 && found.otherProjects.length === 0) {
+  if (others.length === 0) {
     return <span className="text-xs text-slate-400 sm:ml-auto">{t('search.nowhereElse')}</span>
   }
 
@@ -661,16 +657,6 @@ function AlsoFound({ section }: { section: SearchSection }) {
           className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 transition hover:bg-qira-pistachio-lt hover:text-slate-900"
         >
           {t(`search.section.${s}`)} · {found.counts[s]}{s === 'map' ? '' : plus}
-        </button>
-      ))}
-      {found.otherProjects.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          onClick={() => navigate(projectPath(p.key, 'backlog'))}
-          className="rounded-full border border-slate-200 px-2 py-0.5 font-semibold text-slate-600 transition hover:bg-slate-100"
-        >
-          {p.key} · {p.count}
         </button>
       ))}
     </div>
