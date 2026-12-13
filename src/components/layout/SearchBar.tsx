@@ -259,7 +259,7 @@ function KeySearch({ section }: { section: SearchSection }) {
   const showList = focused && value.trim() !== '' && (suggestions.length > 0 || searched)
 
   return (
-    <div ref={boxRef} className="relative w-full rounded-lg bg-slate-100 transition focus-within:bg-surface-card sm:w-52 lg:w-[196px] xl:w-[204px]">
+    <div ref={boxRef} className="relative w-full rounded-lg sm:w-52 lg:w-[196px] xl:w-[204px]">
       <Hash size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
       {/* Grey completion drawn behind the input, aligned with what is typed. */}
       <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre py-1 pl-8 pr-2 text-sm">
