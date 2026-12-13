@@ -11,7 +11,9 @@ import { DISCIPLINE_LABELS, taskDisciplines, type Discipline } from '@/lib/disci
 import { getSupersededByLink, isSuperseded, isTaskBlocked, isUnstartedTodo } from '@/lib/ops'
 import { useStore } from '@/store'
 import { workStartedSummary } from '@/lib/workStart'
-import { matchesTaskSearch, parseTaskSearch } from '@/lib/taskSearch'
+import { parseTaskSearch } from '@/lib/taskSearch'
+import { matchesSearchText } from '@/lib/sectionSearch'
+import { useSearchStore } from '@/store/searchStore'
 import { isUniversalTask, type IssueType, type Task } from '@/types'
 
 const disciplineIconAndClasses: Record<Discipline, { icon: typeof Target; className: string }> = {
@@ -107,6 +109,7 @@ export function BacklogRow({ task, index, mobile = false, dragDisabled = false, 
   const isSelected = selectedTaskIds.includes(task.id)
   const bulkActive = selectedTaskIds.length > 0
   const search = useMemo(() => parseTaskSearch(searchQuery ?? ''), [searchQuery])
+  const commentTaskIds = useSearchStore((state) => state.commentTaskIds)
   const subtasks = useMemo(() => {
     const all = tasks
       .filter((t) => t.parent_task_id === task.id)
@@ -119,8 +122,8 @@ export function BacklogRow({ task, index, mobile = false, dragDisabled = false, 
     // A subtask that matched the query is what pulled this parent row into
     // view in the first place — only show the ones that actually match
     // instead of dumping every sibling subtask alongside it.
-    return search ? all.filter((t) => matchesTaskSearch(t, search)) : all
-  }, [tasks, task.id, search, taskLinks])
+    return search ? all.filter((t) => matchesSearchText(t, search, commentTaskIds)) : all
+  }, [tasks, task.id, search, commentTaskIds, taskLinks])
   const subtaskCount = subtasks.length
   const [subtasksExpanded, setSubtasksExpanded] = useState(true)
 

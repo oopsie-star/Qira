@@ -5,6 +5,7 @@ import { projectPath, sectionFromPathname } from '@/lib/projectRoutes'
 import { LeftSidebar } from './LeftSidebar'
 import { MobileBottomBar } from './MobileBottomBar'
 import { TopNavbar } from './TopNavbar'
+import { SearchBar } from './SearchBar'
 import { AiAssistant } from '@/components/ai/AiAssistant'
 import { CommandPalette } from '@/components/common/CommandPalette'
 import { RealtimeSync } from '@/components/common/RealtimeSync'
@@ -111,6 +112,7 @@ export function GlobalLayout({ children }: GlobalLayoutProps) {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-surface-board">
       <TopNavbar onToggleSidebar={() => setSidebarOpen((v) => !v)} />
+      <SearchBar />
       <UpdateBanner />
       <WorkTransitionModal />
       <OwnerRequestsInbox />

@@ -14,6 +14,7 @@ import { formatDate } from '@/lib/format'
 import { useI18n } from '@/lib/i18n'
 import { canDeleteAttachment, canManageProject, canOverrideDelete } from '@/lib/permissions'
 import { useStore } from '@/store'
+import { matchesMapBlock, useSectionSearch } from '@/lib/sectionSearch'
 import { MAP_DISCIPLINES, type MapDiscipline, type ProjectMapBlock, type ProjectMapQaEntry } from '@/types'
 
 const DISCIPLINE_ICONS: Record<MapDiscipline, typeof Server> = {
@@ -626,15 +627,23 @@ export function ProjectMapPage() {
     }
   }, [activeProjectId, fetchProjectMap, fetchBacklog, fetchEpics, fetchMembers, fetchPlaceholders])
 
+  // The search row under the top bar (SearchBar): on the map it narrows the
+  // blocks by their title and text; the tab counts then count matches.
+  const { query: searchQuery } = useSectionSearch()
+  const searchedBlocks = useMemo(
+    () => (searchQuery ? blocks.filter((block) => matchesMapBlock(block, searchQuery)) : blocks),
+    [blocks, searchQuery],
+  )
+
   const countByDiscipline = useMemo(() => {
     const counts = { backend: 0, frontend: 0, design: 0, qa: 0 } as Record<MapDiscipline, number>
-    for (const block of blocks) counts[block.discipline] += 1
+    for (const block of searchedBlocks) counts[block.discipline] += 1
     return counts
-  }, [blocks])
+  }, [searchedBlocks])
 
   const visibleBlocks = useMemo(
-    () => blocks.filter((block) => block.discipline === discipline),
-    [blocks, discipline],
+    () => searchedBlocks.filter((block) => block.discipline === discipline),
+    [searchedBlocks, discipline],
   )
 
   const qaEntries = useMemo<QaNavEntry[]>(() => {
@@ -727,7 +736,7 @@ export function ProjectMapPage() {
             <div className="flex min-w-0 flex-1 flex-col gap-4">
               {visibleBlocks.length === 0 ? (
                 <section className="rounded-[28px] bg-surface-card p-8 shadow-sm">
-                  <p className="text-center text-sm text-slate-500">{t('map.empty')}</p>
+                  <p className="text-center text-sm text-slate-500">{searchQuery ? t('search.mapNoMatches') : t('map.empty')}</p>
                 </section>
               ) : (
                 visibleBlocks.map((block) => (

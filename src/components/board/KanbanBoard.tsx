@@ -6,6 +6,7 @@ import { BoardSwimLane, NO_EPIC_LANE, type BoardLane } from './BoardSwimLane'
 import { useI18n } from '@/lib/i18n'
 import { isTaskBlocked } from '@/lib/ops'
 import { useStore } from '@/store'
+import { matchesSearchText, passesSearchFilters, useSectionSearch } from '@/lib/sectionSearch'
 import { STATUS_COLUMNS, isTerminalStatus, type TaskStatus } from '@/types'
 
 const CLOSED_DROPPABLE_ID = '__closed__'
@@ -33,6 +34,8 @@ export function KanbanBoard() {
   const { t } = useI18n()
 
   const [quickFilters, setQuickFilters] = useState<string[]>([])
+  // The search row under the top bar (SearchBar): text + type/status/assignee.
+  const { query: searchQuery, filters: searchFilters, commentTaskIds } = useSectionSearch()
   const [showClosed, setShowClosed] = useState(false)
   const [groupByEpic, setGroupByEpic] = useState(true)
   const [showEmptyLanes, setShowEmptyLanes] = useState(false)
@@ -70,8 +73,22 @@ export function KanbanBoard() {
       else if (filterId === 'unassigned') result = result.filter((t) => !t.assignee_id)
     }
 
+    if (searchQuery) {
+      // A card stays when it matches, or (in all-sprints mode, where subtasks
+      // roll up onto their parent's card) when one of its subtasks does.
+      const parentsOfMatches = isSpecificSprint
+        ? null
+        : new Set(
+            tasks
+              .filter((t) => t.parent_task_id && matchesSearchText(t, searchQuery, commentTaskIds))
+              .map((t) => t.parent_task_id as string),
+          )
+      result = result.filter((t) => matchesSearchText(t, searchQuery, commentTaskIds) || Boolean(parentsOfMatches?.has(t.id)))
+    }
+    result = result.filter((t) => passesSearchFilters(t, searchFilters))
+
     return result
-  }, [tasks, taskLinks, profileId, activeSprintId, quickFilters])
+  }, [tasks, taskLinks, profileId, activeSprintId, quickFilters, searchQuery, searchFilters, commentTaskIds])
 
   // Active workflow columns never include terminal-status tasks (cancelled /
   // archived / deleted) — those live in the separate "Closed" column.

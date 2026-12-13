@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { DragDropContext, Droppable, type DropResult } from '@hello-pangea/dnd'
-import { AlertCircle, ChevronDown, ChevronRight, Flag, MonitorSmartphone, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
+import { AlertCircle, ChevronDown, ChevronRight, Flag, MonitorSmartphone, Plus, SlidersHorizontal, X } from 'lucide-react'
 import { BacklogRow } from './BacklogRow'
 import { BacklogStatusSummary } from './BacklogStatusSummary'
 import { BulkActionBar } from './BulkActionBar'
@@ -22,7 +22,8 @@ import { isFreshTask, isSuperseded, isTaskBlocked } from '@/lib/ops'
 import { canDeleteAttachment, canEditAuthoredContent, canExportEpic, canManageProject } from '@/lib/permissions'
 import { exportEpicToZip } from '@/lib/epicExport'
 import { useCurrentProjectKey } from '@/lib/projectRoutes'
-import { OWN_MATCH_RANK, matchesTaskSearch, parseTaskSearch, rankTaskSearch } from '@/lib/taskSearch'
+import { OWN_MATCH_RANK, parseTaskSearch, rankTaskSearch } from '@/lib/taskSearch'
+import { hasSearchFilters, matchesSearchText, passesSearchFilters, useSectionSearch } from '@/lib/sectionSearch'
 import { EPIC_COLORS, EPIC_STATUS_OPTIONS, isTerminalStatus, type Epic, type Profile, type Sprint, type Task, type TaskStatus } from '@/types'
 import { useStore } from '@/store'
 
@@ -668,7 +669,9 @@ export function BacklogView() {
 
   const [deleteEpicTarget, setDeleteEpicTarget] = useState<Epic | null>(null)
   const [archiveEpicTarget, setArchiveEpicTarget] = useState<Epic | null>(null)
-  const [search, setSearch] = useState('')
+  // The search lives in the row under the top bar (SearchBar) — shared with
+  // the board, map and archive so "also found in" links carry it over.
+  const { text: search, filters: searchFilters, commentTaskIds } = useSectionSearch()
   const [searchParams] = useSearchParams()
   const [epicFilter, setEpicFilter] = useState(() => searchParams.get('epicFilter') ?? '')
   const [assigneeFilter, setAssigneeFilter] = useState('')
@@ -722,7 +725,7 @@ export function BacklogView() {
       .filter(Boolean)
 
     function matchesQueryText(task: Task) {
-      return matchesTaskSearch(task, query)
+      return matchesSearchText(task, query, commentTaskIds)
     }
 
     // BacklogRow renders a task's subtasks unconditionally once the parent row
@@ -745,8 +748,9 @@ export function BacklogView() {
         const matchesEpic = !epicFilter || task.epic_id === epicFilter
         const matchesAssignee = !assigneeFilter || task.assignee_id === assigneeFilter
         const matchesQuickFilters = activeQuickFilters.every((predicate) => predicate(task))
+        const matchesSearchFilters = passesSearchFilters(task, searchFilters)
 
-        return matchesQuery && matchesEpic && matchesAssignee && matchesQuickFilters
+        return matchesQuery && matchesEpic && matchesAssignee && matchesQuickFilters && matchesSearchFilters
       })
       // Freshly added "To do" work floats to the top of every list for a week,
       // oldest-of-the-fresh-batch first (so a run of tasks added together reads
@@ -762,7 +766,7 @@ export function BacklogView() {
         if (leftSuperseded !== rightSuperseded) return leftSuperseded ? 1 : -1
         return left.position - right.position
       })
-  }, [assigneeFilter, epicFilter, quickFilterMap, quickFilters, search, taskLinks, tasks])
+  }, [assigneeFilter, epicFilter, quickFilterMap, quickFilters, search, searchFilters, commentTaskIds, taskLinks, tasks])
 
   const rootTasks = useMemo(() => filteredTasks.filter((task) => !task.parent_task_id), [filteredTasks])
 
@@ -815,7 +819,7 @@ export function BacklogView() {
     [sprints]
   )
 
-  const hasActiveFilters = Boolean(search.trim() || epicFilter || assigneeFilter || quickFilters.length)
+  const hasActiveFilters = Boolean(search.trim() || epicFilter || assigneeFilter || quickFilters.length || hasSearchFilters(searchFilters))
 
   // All sprints (including completed ones) get a section — completed sprints sort
   // to the bottom via sortedSprints so they don't crowd out active/planned work,
@@ -1048,15 +1052,7 @@ export function BacklogView() {
             <section className="shrink-0 rounded-[20px] border border-slate-200 bg-surface-card px-3 py-3 sm:px-4">
               <div className="flex flex-col gap-3">
                 <div className="flex items-center gap-2">
-                  <div className="relative min-w-0 flex-1">
-                    <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                      placeholder={t('backlog.searchPlaceholder')}
-                      className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition focus:border-qira-pistachio"
-                    />
-                  </div>
+                  <div className="min-w-0 flex-1" />
 
                   <button
                     type="button"
