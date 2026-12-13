@@ -1013,7 +1013,15 @@ export function TaskDrawer() {
                         <div className="flex min-w-0 items-center gap-3">
                           <UserAvatar profile={comment.author} size={32} muted={!comment.author} />
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold text-slate-900">{formatPerson(comment.author) || '—'}</p>
+                            <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-900">
+                              <span className="truncate">{formatPerson(comment.author) || '—'}</span>
+                              {comment.author?.is_agent && (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                                  <Sparkles size={11} />
+                                  {t('comments.agentBadge')}
+                                </span>
+                              )}
+                            </p>
                             <p className="text-xs text-slate-500">{formatDate(locale, comment.created_at)}</p>
                           </div>
                         </div>

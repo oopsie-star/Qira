@@ -22,7 +22,7 @@ const people: Person[] = [
   { id: DEV, full_name: 'Дима Разработчик', email: 'dima@x', role: 'user' },
   { id: QA, full_name: 'Катя QA', email: 'katya@x', role: 'user' },
   { id: OUTSIDER, full_name: 'Бывший участник', email: 'old@x', role: 'user' },
-  { id: AGENT, full_name: 'MCP Agent', email: 'agent@x', role: 'user' },
+  { id: AGENT, full_name: 'MCP Agent', email: 'agent@x', role: 'user', is_agent: true },
 ]
 const byId = new Map(people.map((p) => [p.id, p]))
 const members = people.filter((p) => [AUTHOR, DEV, QA, AGENT].includes(p.id))
@@ -153,11 +153,12 @@ Deno.test('mention wins over the thread copy; super admin comments do not go to 
   assertEquals(recipients(plan), [[AUTHOR, 'comment'], [DEV, 'comment'], [QA, 'mention']])
 })
 
-Deno.test('the operator agent comments do not flood the super-admin feed', () => {
+Deno.test('agent comments: not in the super-admin feed, marked with 🤖 for the others', () => {
   const plan = planCommentCreated({
-    ...ctx(), actor: byId.get(AGENT)!, comment: comment({ author_id: AGENT }), replyTo: null, threadAuthorIds: [], agentIds: new Set([AGENT]),
+    ...ctx(), actor: byId.get(AGENT)!, comment: comment({ author_id: AGENT }), replyTo: null, threadAuthorIds: [], agentIds: new Set(),
   })
   assertEquals(recipients(plan), [[AUTHOR, 'comment'], [DEV, 'comment']])
+  assert(plan.messages[0].body.includes('🤖 MCP Agent (ИИ-агент):'))
 })
 
 Deno.test('telegram text escapes HTML from user content', () => {

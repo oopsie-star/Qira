@@ -17,6 +17,8 @@ export type Person = {
   full_name: string | null
   email: string
   role?: string | null
+  /** An AI agent's profile (profiles.is_agent): shown with 🤖, never in the super-admin feed. */
+  is_agent?: boolean | null
 }
 
 export type TaskInfo = {
@@ -72,7 +74,8 @@ export const STATUS_LABELS: Record<string, string> = {
 const KIND_PRIORITY: MessageKind[] = ['reply', 'mention', 'assigned', 'unassigned', 'admin_comment', 'comment', 'task_changed']
 
 export function personName(p: Person | null | undefined, fallback = 'Кто-то'): string {
-  return (p?.full_name || p?.email || '').trim() || fallback
+  const name = (p?.full_name || p?.email || '').trim() || fallback
+  return p?.is_agent ? `🤖 ${name} (ИИ-агент)` : name
 }
 
 export function truncate(text: string, limit: number): string {
@@ -309,7 +312,7 @@ export function planCommentCreated(ctx: CommentContext): Plan {
   }
 
   const authorIsAdmin = (author?.role ?? ctx.people.get(authorId)?.role) === 'admin'
-  if (!authorIsAdmin && !ctx.agentIds.has(authorId)) {
+  if (!authorIsAdmin && !ctx.agentIds.has(authorId) && !author?.is_agent) {
     for (const admin of ctx.superAdmins) {
       candidates.push({
         profileId: admin.id,

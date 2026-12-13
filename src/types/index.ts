@@ -10,6 +10,8 @@ export interface Profile {
   full_name:   string
   avatar_url:  string | null
   role:        UserRole
+  /** An AI agent's profile — readable by everyone signed in, labelled in the UI. */
+  is_agent?:   boolean
   job_title:   string
   department:  string
   /** Secondary departments for combined roles (e.g. backend + frontend). Access is the union with `department`. */

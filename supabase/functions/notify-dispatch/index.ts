@@ -65,7 +65,7 @@ function timingSafeEqual(a: string, b: string) {
 }
 
 // ── Loading ──────────────────────────────────────────────────────────────
-const PERSON_COLUMNS = 'id, full_name, email, role, telegram_chat_id'
+const PERSON_COLUMNS = 'id, full_name, email, role, is_agent, telegram_chat_id'
 
 async function loadPeople(admin: SupabaseClient, ids: string[]): Promise<Map<string, Recipient>> {
   const unique = [...new Set(ids.filter(Boolean))]
