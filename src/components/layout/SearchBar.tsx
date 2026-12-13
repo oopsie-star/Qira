@@ -43,7 +43,7 @@ export function SearchBar() {
       {/* Under the search field, starting where it starts — clear of the
           filter dropdowns that open on the right. */}
       <div className="flex gap-2">
-        <div className="hidden w-60 shrink-0 sm:block" />
+        <div className="hidden w-52 shrink-0 sm:block lg:mr-6 lg:w-[196px] xl:w-[204px]" />
         <AlsoFound section={section} />
       </div>
     </div>
@@ -56,20 +56,62 @@ interface KeyHit { kind: 'task'; id: string; key: string; title: string; status:
 interface ProjectHit { kind: 'project'; id: string; key: string; name: string }
 type KeySuggestion = KeyHit | ProjectHit
 
-const KEY_DASHES = /[‐‑‒–—―−_\s]+/g
+const KEY_DASHES = /\s*[-‐‑‒–—―−_]+\s*|\s+/g
 
-/** "propa 12" / "propa12" / "#12" / "12" → prefix + number; null = not a key. */
-function parseKeyInput(raw: string, currentKey: string | undefined): { prefix: string; num: string; explicitPrefix: boolean } | null {
-  const s = raw.trim().toUpperCase().replace(KEY_DASHES, '-').replace(/^#/, '')
-  if (!s) return null
-  let m = s.match(/^#?0*(\d+)$/)
-  if (m) return currentKey ? { prefix: currentKey, num: m[1], explicitPrefix: false } : null
-  m = s.match(/^([A-Z][A-Z0-9]*)-#?(\d*)$/)
-  if (m) return { prefix: m[1], num: m[2].replace(/^0+(?=\d)/, ''), explicitPrefix: true }
-  m = s.match(/^([A-Z]+)(\d+)$/)
-  if (m) return { prefix: m[1], num: m[2].replace(/^0+(?=\d)/, ''), explicitPrefix: true }
-  m = s.match(/^([A-Z][A-Z0-9]*)$/)
-  if (m) return { prefix: m[1], num: '', explicitPrefix: true }
+// Keys typed with the Russian layout on: "ЗКЩЗФ-12" is "PROPA-12".
+const RU_TO_EN: Record<string, string> = {
+  Й: 'Q', Ц: 'W', У: 'E', К: 'R', Е: 'T', Н: 'Y', Г: 'U', Ш: 'I', Щ: 'O', З: 'P',
+  Ф: 'A', Ы: 'S', В: 'D', А: 'F', П: 'G', Р: 'H', О: 'J', Л: 'K', Д: 'L',
+  Я: 'Z', Ч: 'X', С: 'C', М: 'V', И: 'B', Т: 'N', Ь: 'M',
+}
+
+function stripZeros(num: string): string {
+  return num.replace(/^0+(?=\d)/, '')
+}
+
+/**
+ * Any way of typing a task number → project prefix + number; null = no number.
+ *   "PROPA-12", "propa 12", "propa12", "propa - 12", "#12", "12" (current project),
+ *   "ЗКЩЗФ-12" (Russian layout), and a number among words: "задача 12",
+ *   "propa task 12", "смотри PROPA-12 пожалуйста".
+ * Letters alone ("pro") complete a project key.
+ */
+function parseKeyInput(
+  raw: string,
+  currentKey: string | undefined,
+  projectKeys: string[],
+): { prefix: string; num: string; explicitPrefix: boolean } | null {
+  const upper = raw.trim().toUpperCase().replace(/^#/, '')
+  if (!upper) return null
+  const isKey = (word: string) => projectKeys.some((k) => k.toUpperCase().startsWith(word))
+  const variants = [upper]
+  if (/[А-ЯЁ]/.test(upper)) variants.push(upper.replace(/[А-ЯЁ]/g, (ch) => RU_TO_EN[ch] ?? ch))
+
+  for (const v of variants) {
+    const s = v.replace(KEY_DASHES, '-')
+    let m = s.match(/^#?0*(\d+)$/)
+    if (m) return currentKey ? { prefix: currentKey, num: m[1], explicitPrefix: false } : null
+    m = s.match(/^([A-Z][A-Z0-9]*)-#?(\d*)$/) ?? s.match(/^([A-Z]+)(\d+)$/)
+    if (m && isKey(m[1])) return { prefix: m[1], num: stripZeros(m[2]), explicitPrefix: true }
+    m = s.match(/^([A-Z][A-Z0-9]*)$/)
+    if (m && isKey(m[1])) return { prefix: m[1], num: '', explicitPrefix: true }
+  }
+
+  // Words around the number: a project key anywhere before it wins, otherwise
+  // the number belongs to the current project.
+  for (const v of variants) {
+    const words = v.split(/[^A-Z0-9#]+/).filter(Boolean)
+    let keyWord: string | null = null
+    for (const word of words) {
+      const joined = word.match(/^#?([A-Z]+)(\d+)$/)
+      if (joined && isKey(joined[1])) return { prefix: joined[1], num: stripZeros(joined[2]), explicitPrefix: true }
+      const number = word.match(/^#?(\d+)$/)
+      if (number && keyWord) return { prefix: keyWord, num: stripZeros(number[1]), explicitPrefix: true }
+      if (/^[A-Z][A-Z0-9]*$/.test(word) && projectKeys.some((k) => k.toUpperCase() === word)) keyWord = word
+    }
+  }
+  const lastNumber = upper.match(/(\d+)(?!.*\d)/)
+  if (lastNumber && currentKey) return { prefix: currentKey, num: stripZeros(lastNumber[1]), explicitPrefix: false }
   return null
 }
 
@@ -109,7 +151,7 @@ function KeySearch({ section }: { section: SearchSection }) {
   }, [])
 
   useEffect(() => {
-    const parsed = parseKeyInput(value, currentKey)
+    const parsed = parseKeyInput(value, currentKey, projects.map((p) => p.key))
     const request = ++requestRef.current
     if (!parsed) { setSuggestions([]); setSearched(Boolean(value.trim())); return }
 
@@ -217,7 +259,7 @@ function KeySearch({ section }: { section: SearchSection }) {
   const showList = focused && value.trim() !== '' && (suggestions.length > 0 || searched)
 
   return (
-    <div ref={boxRef} className="relative w-full rounded-lg bg-slate-100 transition focus-within:bg-surface-card sm:w-60">
+    <div ref={boxRef} className="relative w-full rounded-lg bg-slate-100 transition focus-within:bg-surface-card sm:w-52 lg:w-[196px] xl:w-[204px]">
       <Hash size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
       {/* Grey completion drawn behind the input, aligned with what is typed. */}
       <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre py-1 pl-8 pr-2 text-sm">
@@ -331,7 +373,7 @@ function SectionSearch({ section }: { section: SearchSection }) {
 
   return (
     <>
-      <div className="relative min-w-0 flex-1 basis-56 rounded-lg bg-slate-100 transition focus-within:bg-surface-card sm:max-w-md">
+      <div className="relative min-w-0 flex-1 basis-56 rounded-lg bg-slate-100 transition focus-within:bg-surface-card sm:max-w-md lg:ml-6">
         <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           value={text}
